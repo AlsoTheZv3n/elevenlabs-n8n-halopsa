@@ -1,0 +1,65 @@
+name: elevenlabs-halo
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      # --- Auth ---
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD}
+      # --- Host / URLs ---
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - N8N_EDITOR_BASE_URL=${N8N_EDITOR_BASE_URL:-http://localhost:5678}
+      # --- Locale ---
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-Europe/Zurich}
+      - TZ=${GENERIC_TIMEZONE:-Europe/Zurich}
+      # --- Runtime ---
+      - N8N_LOG_LEVEL=${N8N_LOG_LEVEL:-info}
+      - N8N_DIAGNOSTICS_ENABLED=false
+      # Allow Node.js crypto module inside Code nodes (used for HMAC verification).
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      # Allow `$env.*` access inside nodes — needed for the webhook secret + HaloPSA ids.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # --- Workflow env-vars (referenced inside workflow expressions) ---
+      - ELEVENLABS_WEBHOOK_SECRET=${ELEVENLABS_WEBHOOK_SECRET}
+      - HALO_AUTH_URL=${HALO_AUTH_URL}
+      - HALO_RESOURCE_URL=${HALO_RESOURCE_URL}
+      - HALO_TENANT=${HALO_TENANT}
+      - HALO_TICKETTYPE_ID=${HALO_TICKETTYPE_ID}
+      - HALO_OUTCOME_PRIVATENOTE_ID=${HALO_OUTCOME_PRIVATENOTE_ID}
+      - HALO_AGENT_ID_SYSTEM=${HALO_AGENT_ID_SYSTEM}
+      - FALLBACK_EMAIL=${FALLBACK_EMAIL}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - halo-net
+
+  # Cloudflare Tunnel: stable public URL that reaches your local n8n.
+  # Create the tunnel on the Cloudflare dashboard, point its public
+  # hostname at http://n8n:5678, then paste the tunnel token below.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - n8n
+    networks:
+      - halo-net
+
+volumes:
+  n8n_data:
+
+networks:
+  halo-net:
+    driver: bridge

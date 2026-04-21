@@ -1,0 +1,67 @@
+# ======================================================================
+#  Secrets — NEVER commit any .env file. Keep only the .env.example files.
+# ======================================================================
+.env
+**/.env
+!**/.env.example
+
+# Local secret-leaning drop zones
+*.secret
+*.secrets
+*.pem
+*.key
+*.pfx
+*.p12
+
+# ======================================================================
+#  Scratch / throwaway
+# ======================================================================
+.tmp/
+tmp/
+scratch/
+*.scratch
+
+# n8n workflow dumps fetched from the running instance (may contain
+# webhook ids, credential ids, execution data incl. transcripts)
+**/wf.json
+**/wf-*.json
+**/exec.json
+**/executions.json
+
+# SQLite / databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# ======================================================================
+#  Node / TypeScript
+# ======================================================================
+node_modules/
+npm-debug.log*
+yarn-error.log*
+yarn-debug.log*
+.pnpm-debug.log*
+dist/
+build/
+*.tsbuildinfo
+coverage/
+.nyc_output/
+
+# ======================================================================
+#  Docker
+# ======================================================================
+docker/data/
+docker/.data/
+docker-compose.override.yml
+
+# ======================================================================
+#  OS / editor
+# ======================================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,21 @@
+{
+  "name": "elevenlabs-halo-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creates/updates the ElevenLabs Conversational AI agent for first-level support.",
+  "type": "module",
+  "scripts": {
+    "create": "tsx create-agent.ts",
+    "update": "tsx update-agent.ts",
+    "delete": "tsx delete-agent.ts"
+  },
+  "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.0.0",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "@types/node": "^22.10.1"
+  }
+}

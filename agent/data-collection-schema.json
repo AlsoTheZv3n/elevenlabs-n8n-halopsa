@@ -1,0 +1,31 @@
+{
+  "_comment": "Optional. The workflow extracts these fields from the transcript via LLM (per the architecture decision), so populating data_collection on the agent is not required. Kept here as documentation of the target schema and as a reference if you later want to enable agent-side extraction.",
+  "customer_name": {
+    "type": "string",
+    "description": "Vollständiger Name des Anrufers (Vor- und Nachname)."
+  },
+  "customer_email": {
+    "type": "string",
+    "description": "E-Mail-Adresse des Anrufers, falls genannt."
+  },
+  "customer_company": {
+    "type": "string",
+    "description": "Firma oder Organisation des Anrufers."
+  },
+  "priority": {
+    "type": "integer",
+    "description": "Dringlichkeit 1 (kritisch) bis 4 (niedrig), abgeleitet aus der Aussage des Anrufers."
+  },
+  "category": {
+    "type": "string",
+    "description": "Kurze Kategorie (z. B. 'E-Mail', 'VPN', 'Drucker', 'Account')."
+  },
+  "summary": {
+    "type": "string",
+    "description": "Ein-Satz-Zusammenfassung des Anliegens."
+  },
+  "full_description": {
+    "type": "string",
+    "description": "Ausformuliertes Anliegen mit allen vom Anrufer genannten Details."
+  }
+}

@@ -1,0 +1,338 @@
+{
+  "name": "ElevenLabs Call -> HaloPSA Ticket",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "elevenlabs-postcall",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "elevenlabs-postcall"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "ok",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Ack 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [400, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nif (!item.binary || !item.binary.data) {\n  throw new Error('No raw body on webhook item. Enable options.rawBody on the Webhook node.');\n}\nconst rawBody = Buffer.from(item.binary.data.data, 'base64').toString('utf8');\nconst headers = item.json.headers || {};\nconst sigHeader = headers['elevenlabs-signature'] || headers['ElevenLabs-Signature'];\nconst secret = $env.ELEVENLABS_WEBHOOK_SECRET;\nif (!sigHeader) throw new Error('Missing elevenlabs-signature header');\nif (!secret) throw new Error('ELEVENLABS_WEBHOOK_SECRET env var not set on n8n');\nconst parts = Object.fromEntries(\n  String(sigHeader).split(',').map(p => {\n    const i = p.indexOf('=');\n    return [p.slice(0, i).trim(), p.slice(i + 1).trim()];\n  })\n);\nconst timestamp = parts.t;\nconst given = parts.v0;\nif (!timestamp || !given) throw new Error('Malformed elevenlabs-signature header: ' + sigHeader);\nconst ageSecs = Math.floor(Date.now() / 1000) - Number(timestamp);\nif (!Number.isFinite(ageSecs) || ageSecs > 1800 || ageSecs < -300) {\n  throw new Error('Stale webhook timestamp (age ' + ageSecs + 's)');\n}\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(timestamp + '.' + rawBody)\n  .digest('hex');\nconst a = Buffer.from(expected, 'hex');\nconst b = Buffer.from(given, 'hex');\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('HMAC mismatch. Webhook signature invalid.');\n}\nconst parsed = JSON.parse(rawBody);\nreturn [{ json: parsed }];"
+      },
+      "id": "33333333-3333-4333-8333-333333333333",
+      "name": "Verify HMAC + Parse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $json;\nif (payload.type && payload.type !== 'post_call_transcription') {\n  return [];\n}\nconst data = payload.data || payload;\nconst turns = Array.isArray(data.transcript) ? data.transcript : [];\nconst transcript_text = turns\n  .filter(t => t && typeof t.message === 'string' && t.message.length > 0)\n  .map(t => (t.role || 'unknown') + ': ' + t.message)\n  .join('\\n');\nreturn [{\n  json: {\n    conversation_id: data.conversation_id || null,\n    agent_id: data.agent_id || null,\n    event_timestamp: payload.event_timestamp || null,\n    metadata: data.metadata || {},\n    analysis: data.analysis || {},\n    transcript_text,\n  }\n}];"
+      },
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Extract Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1024, system: \"Du bist ein Extraktions-Assistent. Du erhaeltst ein Telefon-Transkript eines Support-Anrufs auf Deutsch. Gib AUSSCHLIESSLICH ein einzelnes JSON-Objekt mit exakt diesen Keys zurueck und sonst nichts (kein Markdown, kein Kommentar): {\\\"summary\\\": string (ein Satz), \\\"customer_name\\\": string|null, \\\"customer_email\\\": string|null, \\\"customer_company\\\": string|null, \\\"priority\\\": number (1-4; 1=kritisch, 4=niedrig), \\\"category\\\": string (z.B. 'E-Mail', 'VPN', 'Drucker', 'Account', 'Allgemein'), \\\"full_description\\\": string (ausformuliert)}. Wenn ein Feld fehlt, setze es auf null (priority default 3, category default 'Allgemein').\", messages: [ { role: 'user', content: $json.transcript_text || '(leeres Transkript)' } ] }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "55555555-5555-4555-8555-555555555555",
+      "name": "LLM Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [800, 400],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ANTHROPIC_CRED_ID",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $json;\nconst text = (resp.content && resp.content[0] && resp.content[0].text) || '';\nconst jsonStart = text.indexOf('{');\nconst jsonEnd = text.lastIndexOf('}');\nif (jsonStart < 0 || jsonEnd < 0) {\n  throw new Error('LLM returned no JSON object. First 200 chars: ' + text.slice(0, 200));\n}\nlet extracted;\ntry {\n  extracted = JSON.parse(text.slice(jsonStart, jsonEnd + 1));\n} catch (e) {\n  throw new Error('LLM JSON parse error: ' + e.message + ' | text: ' + text.slice(0, 300));\n}\nconst prio = Number(extracted.priority);\nconst priority_id = [1, 2, 3, 4].includes(prio) ? prio : 3;\nconst upstream = $('Extract Transcript').first().json;\nreturn [{\n  json: {\n    summary: extracted.summary || 'Support-Anruf',\n    customer_name: extracted.customer_name || null,\n    customer_email: extracted.customer_email || null,\n    customer_company: extracted.customer_company || null,\n    category: extracted.category || 'Allgemein',\n    full_description: extracted.full_description || extracted.summary || 'Keine Beschreibung erfasst.',\n    priority_id,\n    conversation_id: upstream.conversation_id,\n    agent_id: upstream.agent_id,\n    metadata: upstream.metadata,\n    analysis: upstream.analysis,\n    transcript_text: upstream.transcript_text,\n  }\n}];"
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Parse LLM + Map",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.HALO_RESOURCE_URL }}/api/Client",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "search",
+              "value": "={{ $json.customer_email || '' }}"
+            },
+            {
+              "name": "includeinactive",
+              "value": "false"
+            },
+            {
+              "name": "count",
+              "value": "5"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "77777777-7777-4777-8777-777777777777",
+      "name": "Client Lookup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 400],
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_HALOPSA_CRED_ID",
+          "name": "HaloPSA OAuth2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $('Parse LLM + Map').first().json;\nconst resp = $json || {};\nconst clients = Array.isArray(resp) ? resp : (resp.clients || []);\nconst email = (upstream.customer_email || '').toLowerCase();\nlet hit = null;\nif (email) {\n  hit = clients.find(c => {\n    const cand = (c.emailaddress || c.email_address || c.email || '').toLowerCase();\n    return cand && cand === email;\n  }) || null;\n}\nreturn [{\n  json: {\n    ...upstream,\n    client_id: hit ? hit.id : -1,\n    client_name: hit ? (hit.name || hit.clientname || null) : 'Unknown Caller',\n    client_found: Boolean(hit),\n  }\n}];"
+      },
+      "id": "88888888-8888-4888-8888-888888888888",
+      "name": "Resolve Client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $json;\nconst unknownSuffix = x.client_found ? '' : ' [Unknown Caller]';\nconst body = [{\n  summary: (x.summary || 'Support-Anruf') + ' (Tel-Anruf)' + unknownSuffix,\n  details: x.full_description,\n  details_html: '<p>' + String(x.full_description || '').replace(/\\n/g, '<br>') + '</p>',\n  client_id: x.client_id,\n  priority_id: x.priority_id,\n  tickettype_id: Number($env.HALO_TICKETTYPE_ID) || 1,\n  category_1: x.category,\n  impact: x.priority_id,\n  urgency: x.priority_id,\n  source: 'Phone',\n  customfields: [\n    { name: 'CF_CallerName', value: x.customer_name || '' },\n    { name: 'CF_CallerEmail', value: x.customer_email || '' },\n    { name: 'CF_CallerCompany', value: x.customer_company || '' },\n    { name: 'CF_ConversationId', value: x.conversation_id || '' },\n    { name: 'CF_AgentId', value: x.agent_id || '' },\n  ],\n}];\nreturn [{ json: { body, context: x } }];"
+      },
+      "id": "99999999-9999-4999-8999-999999999999",
+      "name": "Build Ticket Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1600, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HALO_RESOURCE_URL }}/api/Tickets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "name": "Create Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1800, 400],
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_HALOPSA_CRED_ID",
+          "name": "HaloPSA OAuth2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $json;\nconst first = Array.isArray(resp) ? resp[0] : resp;\nconst ticket_id = first && (first.id || first.ticket_id);\nif (!ticket_id) throw new Error('No ticket id in HaloPSA response: ' + JSON.stringify(resp).slice(0, 300));\nconst ctx = $('Build Ticket Body').first().json.context;\nconst note = 'Call transcript (conversation_id=' + (ctx.conversation_id || '?') + '):\\n\\n' + (ctx.transcript_text || '');\nconst body = [{\n  ticket_id,\n  outcome: 'Call Transcript',\n  outcome_id: Number($env.HALO_OUTCOME_PRIVATENOTE_ID) || 1,\n  note,\n  note_html: '<pre style=\"white-space:pre-wrap;font-family:inherit\">' + note.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>',\n  hiddenfromuser: true,\n  who: 'ElevenLabs AI Agent',\n  actionby_agent_id: Number($env.HALO_AGENT_ID_SYSTEM) || 1,\n}];\nreturn [{ json: { body, ticket_id, context: ctx } }];"
+      },
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "name": "Build Action Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HALO_RESOURCE_URL }}/api/Actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "name": "Create Action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2200, 400],
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_HALOPSA_CRED_ID",
+          "name": "HaloPSA OAuth2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = ($json && ($json.error || $json)) || {};\nconst parse = $('Parse LLM + Map').all();\nconst ctx = parse.length ? parse[0].json : {};\nconst subject = '[ElevenLabs Fallback] Ticket-Erstellung fehlgeschlagen (conv ' + (ctx.conversation_id || 'unknown') + ')';\nconst bodyText = [\n  'Die automatische HaloPSA-Ticketerstellung ist fehlgeschlagen.',\n  '',\n  'Conversation ID: ' + (ctx.conversation_id || 'unknown'),\n  'Agent ID:        ' + (ctx.agent_id || 'unknown'),\n  'Anrufer:         ' + (ctx.customer_name || '?') + ' <' + (ctx.customer_email || '?') + '> - ' + (ctx.customer_company || '?'),\n  'Priority:        ' + (ctx.priority_id || '?'),\n  'Kategorie:       ' + (ctx.category || '?'),\n  '',\n  '--- Zusammenfassung ---',\n  ctx.summary || '(keine)',\n  '',\n  '--- Ausformuliert ---',\n  ctx.full_description || '(keine)',\n  '',\n  '--- Transkript ---',\n  ctx.transcript_text || '(leer)',\n  '',\n  '--- Fehler ---',\n  typeof err === 'string' ? err : JSON.stringify(err, null, 2),\n].join('\\n');\nreturn [{ json: { subject, body: bodyText } }];"
+      },
+      "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "name": "Build Fallback Mail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 640]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.FALLBACK_EMAIL }}",
+        "toEmail": "={{ $env.FALLBACK_EMAIL }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "name": "Fallback Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2200, 640],
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_SMTP_CRED_ID",
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          { "node": "Ack 202", "type": "main", "index": 0 },
+          { "node": "Verify HMAC + Parse", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Verify HMAC + Parse": {
+      "main": [
+        [{ "node": "Extract Transcript", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Transcript": {
+      "main": [
+        [{ "node": "LLM Extract", "type": "main", "index": 0 }]
+      ]
+    },
+    "LLM Extract": {
+      "main": [
+        [{ "node": "Parse LLM + Map", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse LLM + Map": {
+      "main": [
+        [{ "node": "Client Lookup", "type": "main", "index": 0 }]
+      ]
+    },
+    "Client Lookup": {
+      "main": [
+        [{ "node": "Resolve Client", "type": "main", "index": 0 }]
+      ]
+    },
+    "Resolve Client": {
+      "main": [
+        [{ "node": "Build Ticket Body", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Ticket Body": {
+      "main": [
+        [{ "node": "Create Ticket", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Ticket": {
+      "main": [
+        [{ "node": "Build Action Body", "type": "main", "index": 0 }],
+        [{ "node": "Build Fallback Mail", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Action Body": {
+      "main": [
+        [{ "node": "Create Action", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Action": {
+      "main": [
+        [],
+        [{ "node": "Build Fallback Mail", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Fallback Mail": {
+      "main": [
+        [{ "node": "Fallback Email", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
